@@ -1,0 +1,58 @@
+name: iOS unsigned IPA (desktop UI)
+
+# Builds an unsigned .ipa of the ytm-rs feat/mobile branch with the desktop
+# interface forced on (see tools/apply_desktop_ui.py), for sideloading with
+# Sideloadly and a free Apple ID.
+#
+# Run it from the Actions tab: "iOS unsigned IPA (desktop UI)" -> Run workflow.
+# The finished .ipa is attached to the run as an artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/mobile]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Apply desktop-UI patch
+        run: python3 tools/apply_desktop_ui.py .
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          rustc --version
+          rustup target add aarch64-apple-ios
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ios-desktop-ui
+
+      - name: Build device IPA
+        run: IOS_TARGETS=device sh ios/build.sh
+
+      - name: Inspect the IPA
+        run: |
+          ipa=$(ls target/ios/*.ipa | head -n1)
+          echo "IPA: $ipa"
+          shasum -a 256 "$ipa"
+          unzip -l "$ipa" | head -n 20
+          file "target/ios/device/YT Music.app/ytm-rs"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ytm-rs-ios-desktop-ui
+          path: target/ios/*.ipa
+          if-no-files-found: error
+          retention-days: 30
